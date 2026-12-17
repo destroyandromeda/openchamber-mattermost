@@ -1,6 +1,6 @@
 {
   "name": "openchamber-mattermost",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Mattermost channels, direct messages and threads for OpenChamber Desktop",
   "repository": "github:destroyandromeda/openchamber-mattermost",
   "private": true,

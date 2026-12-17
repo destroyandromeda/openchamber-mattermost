@@ -8,7 +8,7 @@
 </head>
 <body>
 	<div id="notice" role="status"></div>
-	<form id="login" hidden>
+	<div id="login" hidden>
 		<strong>Mattermost</strong>
 		<label for="server">Адрес вашего сервера</label>
 		<input type="url" id="server" placeholder="https://chat.example.com" required autocomplete="off">
@@ -16,17 +16,17 @@
 		<label for="token">Личный токен Mattermost</label>
 		<input type="password" id="token" required autocomplete="off">
 		<small>Токен остаётся в памяти сервиса до выхода или его остановки.</small>
-		<button class="primary">Подключиться</button>
-	</form>
+		<button type="button" id="connect" class="primary">Подключиться</button>
+	</div>
 
 	<main hidden id="app">
 		<aside>
 			<header><strong id="me"></strong><button id="logout">Выйти</button></header>
 			<select id="team" aria-label="Команда"></select>
-			<form id="find">
+			<div id="find">
 				<input id="query" type="search" placeholder="Канал или человек" aria-label="Поиск">
-				<button>Люди</button>
-			</form>
+				<button type="button" id="people">Люди</button>
+			</div>
 			<nav id="rooms"></nav>
 		</aside>
 
@@ -38,10 +38,10 @@
 				<button id="refresh" aria-label="Обновить">↻</button>
 			</header>
 			<div id="feed"></div>
-			<form id="composer" hidden>
+			<div id="composer" hidden>
 				<textarea id="message" rows="2" maxlength="10000" required aria-label="Сообщение"></textarea>
-				<button id="send" class="primary">Отправить</button>
-			</form>
+				<button type="button" id="send" class="primary">Отправить</button>
+			</div>
 		</section>
 	</main>
 	<script src="main.js"></script>

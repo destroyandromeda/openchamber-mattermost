@@ -189,12 +189,29 @@ export function mount(host) {
 		}
 	}
 
-	el('login').onsubmit = async (event) => {
+	// OpenChamber sandboxes panels without allow-forms.
+	function onEnter(event) {
+		if (event.key !== 'Enter' || event.isComposing || event.repeat) return;
 		event.preventDefault();
+		el(event.target.id === 'query' ? 'people' : 'connect').click();
+	}
+	el('server').onkeydown = onEnter;
+	el('token').onkeydown = onEnter;
+	el('query').onkeydown = onEnter;
+	el('connect').onclick = async () => {
+		if (!el('server').reportValidity() || !el('token').reportValidity()) return;
 		const token = el('token').value.trim();
+		if (!token) return notice('Введите личный токен Mattermost.');
 		el('token').value = '';
-		el('login').hidden = true;
-		await connect(token);
+		const button = el('connect');
+		button.disabled = true;
+		button.textContent = 'Подключаемся…';
+		try {
+			await connect(token);
+		} finally {
+			button.disabled = false;
+			button.textContent = 'Подключиться';
+		}
 	};
 	el('logout').onclick = () => call('logout').then(reset).catch(error);
 	el('team').onchange = () => {
@@ -210,8 +227,7 @@ export function mount(host) {
 		el('rooms').classList.remove('people');
 		renderRooms();
 	};
-	el('find').onsubmit = async (event) => {
-		event.preventDefault();
+	el('people').onclick = async () => {
 		const term = el('query').value.trim();
 		if (term.length < 2) return notice('Введите хотя бы два символа.');
 		const current = ++lookup;
@@ -235,8 +251,7 @@ export function mount(host) {
 			}
 		} catch (status) { error(status); }
 	};
-	el('composer').onsubmit = async (event) => {
-		event.preventDefault();
+	el('send').onclick = async () => {
 		const text = message.value;
 		if (!text.trim() || !room || el('send').disabled) return;
 		const destination = key();

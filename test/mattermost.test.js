@@ -28,6 +28,8 @@ async function mock(url, options) {
 		],
 		[`/users/me/teams/${team}/channels/members`]: [],
 		'/users/ids': [{ id: peer, username: 'alex' }],
+		'/users/search': [{ id: peer, username: 'alex' }],
+		'/channels/direct': { id: direct },
 		[`/channels/${channel}/posts`]: { posts: { [root]: post } },
 		[`/channels/${direct}/posts`]: { posts: {} },
 		[`/posts/${root}/thread`]: { posts: { [root]: post } },
@@ -51,14 +53,19 @@ test('SDK manifest and API boundaries', async () => {
 test('panel → client → mock Mattermost: thread, compose, drafts, DM', async (t) => {
 	const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH });
 	t.after(() => browser.close());
-	const page = await browser.newPage({ viewport: { width: 360, height: 640 } });
-	page.setDefaultTimeout(3000);
+	const host = await browser.newPage({ viewport: { width: 360, height: 640 } });
+	host.setDefaultTimeout(3000);
 	const client = await createClient(server, 'test-fixture', mock);
 	const prompts = [];
-	await page.exposeFunction('request', async ({ body }) => ({
-		status: 200, body: JSON.stringify(await client(JSON.parse(body))),
-	}));
-	await page.exposeFunction('compose', (value) => prompts.push(value));
+	await host.exposeFunction('request', async ({ body }) => {
+		const data = JSON.parse(body);
+		if (data.action === 'session') return { status: 401 };
+		if (data.action === 'login') assert.equal(data.server, server);
+		return { status: 200, body: JSON.stringify(await client(data)) };
+	});
+	await host.exposeFunction('compose', (value) => prompts.push(value));
+	await host.setContent('<iframe sandbox="allow-scripts" width="360" height="640"></iframe>');
+	const page = host.frames()[1];
 	const html = await readFile('panel/index.html', 'utf8');
 	await page.setContent(html.replace('<script src="main.js"></script>', ''));
 	await page.addStyleTag({ path: 'panel/style.css' });
@@ -67,6 +74,9 @@ test('panel → client → mock Mattermost: thread, compose, drafts, DM', async 
 		content: `${await readFile('src/panel.js', 'utf8')}
 			mount({ serviceRequest: window.request, compose: window.compose, setBadge: async () => {} });`,
 	});
+	await page.fill('#server', server);
+	await page.fill('#token', 'test-fixture');
+	await page.getByText('Подключиться').click();
 	await page.getByText('# Проект').click();
 	await page.getByText('<b>Вопрос</b>').waitFor();
 	await page.fill('textarea', 'черновик');
@@ -82,6 +92,9 @@ test('panel → client → mock Mattermost: thread, compose, drafts, DM', async 
 	await page.click('#back');
 	assert.equal(await page.inputValue('textarea'), 'черновик');
 	await page.click('#back');
+	await page.fill('#query', 'alex');
+	await page.click('#people');
+	await page.getByText('Написать лично').waitFor();
 	await page.getByText('@alex').click();
 	await page.fill('textarea', 'личное');
 	await page.click('#send');
