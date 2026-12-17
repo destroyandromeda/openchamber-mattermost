@@ -8,10 +8,10 @@ export async function createClient(server, token, request = fetch) {
 	const { origin } = new URL(server);
 	if (typeof token !== 'string' || !/^[\w.-]{10,4096}$/.test(token)) throw 401;
 
-	async function api(path, data, image = false) {
+	async function api(path, data, image = false, method = data ? 'POST' : 'GET') {
 		const multipart = data instanceof FormData;
 		const response = await request(`${origin}/api/v4${path}`, {
-			method: data ? 'POST' : 'GET',
+			method,
 			headers: {
 				Authorization: `Bearer ${token}`,
 				...(!multipart && { 'Content-Type': 'application/json' }),
@@ -38,11 +38,23 @@ export async function createClient(server, token, request = fetch) {
 			}
 			return Buffer.concat(chunks);
 		}
-		return response.json();
+		return method === 'DELETE' ? null : response.json();
 	}
 
 	const me = await api('/users/me');
-	const names = new Map([[id(me.id), me.username]]);
+	const profiles = new Map();
+	const statuses = new Map();
+	function profile(user) {
+		const name = [user.first_name, user.last_name].filter(Boolean).join(' ').trim();
+		const result = {
+			id: id(user.id), username: user.username, name: name || user.nickname || user.username,
+			picture: user.last_picture_update || 0, self: user.id === me.id,
+			status: statuses.get(user.id),
+		};
+		profiles.set(user.id, result);
+		return result;
+	}
+	profile(me);
 	const teams = (await api('/users/me/teams').catch((status) => {
 		if (status === 401) throw 403;
 		throw status;
@@ -50,11 +62,21 @@ export async function createClient(server, token, request = fetch) {
 		id, name: display_name, slug: name,
 	}));
 
-	async function resolve(users) {
-		const missing = [...new Set(users)].filter((user) => user && !names.has(user));
+	async function resolve(users, presence = false) {
+		const unique = [...new Set(users.filter(Boolean))];
+		const missing = unique.filter((user) => !profiles.has(user));
 		for (let index = 0; index < missing.length; index += 100) {
-			const profiles = await api('/users/ids', missing.slice(index, index + 100));
-			for (const profile of profiles) names.set(profile.id, profile.username);
+			const people = await api('/users/ids', missing.slice(index, index + 100));
+			people.forEach(profile);
+		}
+		if (!presence) return;
+		for (let index = 0; index < unique.length; index += 100) {
+			const rows = await api('/users/status/ids', unique.slice(index, index + 100)).catch(() => []);
+			for (const row of rows) {
+				statuses.set(row.user_id, row.status);
+				const person = profiles.get(row.user_id);
+				if (person) person.status = row.status;
+			}
 		}
 	}
 
@@ -64,13 +86,15 @@ export async function createClient(server, token, request = fetch) {
 		const byChannel = new Map(members.map((m) => [m.channel_id, m]));
 		const peer = (c) => c.name.split('__').find((user) => user !== me.id) || me.id;
 		const active = list.filter((c) => !c.delete_at);
-		await resolve(active.filter((c) => c.type === 'D').map(peer));
+		await resolve(active.filter((c) => c.type === 'D').map(peer), true);
 
 		return active.sort((a, b) => b.last_post_at - a.last_post_at).map((c) => {
 			const member = byChannel.get(c.id);
+			const person = c.type === 'D' ? profiles.get(peer(c)) : null;
 			return {
 				id: c.id,
-				name: c.type === 'D' ? `@${names.get(peer(c)) || 'Пользователь'}` : c.display_name,
+				name: person?.name || c.display_name || 'Пользователь',
+				person, private: c.type === 'P',
 				direct: ['D', 'G'].includes(c.type),
 				unread: Math.max(0, c.total_msg_count - (member?.msg_count ?? c.total_msg_count)),
 				mentions: member?.mention_count || 0,
@@ -97,7 +121,12 @@ export async function createClient(server, token, request = fetch) {
 		await resolve(list.map((p) => p.user_id));
 		const items = list.sort((a, b) => a.create_at - b.create_at).map((p) => ({
 			id: p.id, root: p.root_id, count: Math.max(p.reply_count || 0, replies.get(p.id) || 0), time: p.create_at,
-			author: names.get(p.user_id) || 'Mattermost', text: p.message,
+			author: profiles.get(p.user_id)?.username || 'Mattermost', text: p.message,
+			person: profiles.get(p.user_id),
+			reactions: (p.metadata?.reactions || []).map((reaction) => ({
+				name: reaction.emoji_name, mine: reaction.user_id === me.id,
+			})),
+			needsReactions: !!p.has_reactions && !p.metadata?.reactions,
 			files: p.file_ids?.length || p.metadata?.files?.length || 0,
 			attachments: (p.file_ids?.length ? p.file_ids : (p.metadata?.files || []).map((file) => file.id))
 				.map((key) => {
@@ -120,7 +149,38 @@ export async function createClient(server, token, request = fetch) {
 				return null;
 			case 'login':
 			case 'session':
-				return { username: me.username, teams, origin };
+				return { username: me.username, person: profiles.get(me.id), teams, origin };
+			case 'avatar':
+				return api(`/users/${id(data.user)}/image`, undefined, true);
+			case 'mentions': {
+				if (typeof data.term !== 'string' || data.term.length > 64) throw 400;
+				const query = new URLSearchParams({
+					team_id: id(data.team), channel_id: id(data.channel), name: data.term, limit: '10',
+				});
+				let result;
+				try {
+					result = await api(`/users/autocomplete?${query}`);
+				} catch (status) {
+					if (![400, 403, 404].includes(status) || !data.term) throw status;
+					result = { users: await api('/users/search', { term: data.term, team_id: data.team, limit: 10 }) };
+				}
+				const users = [...(result.in_channel || []), ...(result.out_of_channel || []), ...(result.users || [])];
+				return [...new Map(users.map((user) => [user.id, user])).values()].slice(0, 10).map(profile);
+			}
+			case 'reactions': {
+				const rows = await api(`/posts/${id(data.post)}/reactions`);
+				return (rows || []).map((row) => ({ name: row.emoji_name, mine: row.user_id === me.id }));
+			}
+			case 'react': {
+				const post = id(data.post);
+				if (typeof data.name !== 'string' || !/^[a-zA-Z0-9_+-]{1,64}$/.test(data.name)) throw 400;
+				if (data.remove === true) {
+					await api(`/users/${me.id}/posts/${post}/reactions/${data.name}`, undefined, false, 'DELETE');
+				} else {
+					await api('/reactions', { user_id: me.id, post_id: post, emoji_name: data.name });
+				}
+				return null;
+			}
 			case 'channels':
 				return channels(data.team);
 			case 'posts':
@@ -139,7 +199,7 @@ export async function createClient(server, token, request = fetch) {
 			case 'people': {
 				if (typeof data.term !== 'string' || data.term.trim().length < 2) throw 400;
 				const users = await api('/users/search', { term: data.term, limit: 15 });
-				return users.map(({ id, username }) => ({ id, username }));
+				return users.map(profile);
 			}
 			case 'direct': {
 				const room = await api('/channels/direct', [me.id, id(data.user)]);

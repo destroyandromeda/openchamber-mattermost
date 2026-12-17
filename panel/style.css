@@ -56,6 +56,35 @@ textarea { resize: vertical; max-height: 35vh }
 #full { min-height: 0; min-width: 0; display: flex; justify-content: center; align-items: center }
 #full img { max-width: 100%; max-height: 100%; object-fit: contain }
 #caption { text-align: center; overflow-wrap: anywhere }
+aside { background: var(--oc-muted-surface, #8091ac12); padding: .75em .4em }
+aside header, aside #find { padding-inline: .4em }
+#team { font-size: 1.05em; font-weight: 650; border: none }
+#query { background: #9099ac18; border-color: transparent }
+#rooms > small { text-transform: uppercase; letter-spacing: .055em; font-weight: 600; font-size: .79em }
+#rooms button { gap: .65em; padding: .48em .72em; border-radius: .35em; color: var(--oc-muted, #767f92) }
+#rooms button:hover, #rooms button.active, #rooms button:focus-visible { color: inherit; background: #8495b321 }
+#rooms .active { box-shadow: inset .2em 0 #5987ec }
+#rooms button small { padding: 0; font-weight: 400 }
+.avatar { position: relative; display: inline-flex; align-items: center; justify-content: center; width: 1.65rem; height: 1.65rem; border-radius: 50%; background: #536aaa; color: white; font: 600 .72rem/1 system-ui; flex: none }
+.avatar img { width: 100%; height: 100%; object-fit: cover; border-radius: 50% }
+.avatar[data-status]:after { content: ''; position: absolute; bottom: -.08rem; right: -.1rem; display: grid; place-items: center; width: .75rem; height: .75rem; border-radius: 50%; color: #101c2c; border: .11rem solid var(--oc-bg, white); font-size: .64rem; background: #9ba6b7 }
+.avatar[data-status="online"]:after { content: '✓'; background: #41bf91 }
+.avatar[data-status="away"]:after { content: '◷'; background: #ffb400 }
+.avatar[data-status="dnd"]:after { content: '−'; background: #e34d58; color: white }
+.withAuthor { position: relative; padding-left: 4.2rem }
+.withAuthor > .avatar { position: absolute; top: .85rem; left: .9rem; width: 2.55rem; height: 2.55rem; font-size: .95rem }
+.reactions, .emojiPicker { display: flex; align-items: center; flex-wrap: wrap; gap: .3em }
+.reactions { margin: .3em 0 }
+.reactions button { color: inherit; padding: .15em .5em; border-radius: .65em; background: #8091ac19; font-size: .95em }
+.reactions button[aria-pressed="true"] { border-color: #5987ec; background: #5987ec26 }
+.reactions button:hover { background: #8091ac36 }
+.emojiPicker { flex-basis: 100%; padding: .4em; background: #8091ac14; border-radius: .7em }
+.emojiPicker button { font-size: 1.2em; background: transparent; padding: .1em .3em }
+#editor { position: relative }
+#mentions { position: absolute; bottom: 100%; left: .65rem; right: .65rem; z-index: 2; padding: .35rem; border: 1px solid var(--oc-border, #90909050); background: var(--oc-bg, white); box-shadow: 0 .5rem 1.8rem #0003; border-radius: .65rem; max-height: 38vh; overflow: auto }
+#mentions button { width: 100%; display: flex; gap: .7em; align-items: center; text-align: left }
+#mentions span { color: var(--oc-muted, #767f92); overflow: hidden; text-overflow: ellipsis }
+#mentions [aria-selected="true"] { background: #5987ec29 }
 .thread #destination { color: inherit; background: #668aff1a; padding-bottom: .65em }
 .thread #channel { display: none }
 @media (min-width: 980px) {

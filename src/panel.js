@@ -1,6 +1,9 @@
 import { attachments } from './attachments.js';
 import { contextItem, sessionPicker } from './session.js';
 import { previews } from './previews.js';
+import { avatars } from './avatars.js';
+import { mentions } from './mentions.js';
+import { reactions } from './reactions.js';
 
 const el = (id) => document.getElementById(id);
 
@@ -44,6 +47,8 @@ export function mount(host, context) {
 	let restoring;
 	const files = attachments(host, () => room ? key() : '', notice);
 	const images = previews(host);
+	const faces = avatars(host);
+	const autocomplete = mentions(message, (term) => call('mentions', { team, channel: room.id, term }), faces);
 
 	function notice(text) {
 		clearTimeout(noticeTimer);
@@ -62,6 +67,7 @@ export function mount(host, context) {
 		open(null);
 		drafts.clear();
 		files.clear();
+		faces.reset();
 		el('query').value = '';
 		el('app').hidden = true;
 		el('login').hidden = false;
@@ -109,16 +115,20 @@ export function mount(host, context) {
 
 	function renderRooms() {
 		const list = el('rooms');
+		faces.release(list);
 		list.textContent = '';
 		const query = el('query').value.toLowerCase().trim();
 		for (const direct of [false, true]) {
-			const matches = rooms.filter((c) => c.direct === direct && c.name.toLowerCase().includes(query));
+			const matches = rooms.filter((c) => c.direct === direct &&
+				`${c.name} @${c.person?.username || ''}`.toLowerCase().includes(query));
 			if (!matches.length) continue;
 			list.append(node('small', direct ? 'Личные сообщения' : 'Каналы'));
 			for (const item of matches) {
 				const button = action('', () => open(item));
 				button.classList.toggle('active', item.id === room?.id);
-				button.append(node('span', `${direct ? '' : '# '}${item.name}`));
+				if (item.person) button.append(faces.avatar(item.person));
+				const prefix = direct ? '' : item.private ? '🔒 ' : '# ';
+				button.append(node('span', `${prefix}${item.name}${item.person?.self ? ' (это вы)' : ''}`));
 				if (item.mentions || item.unread) {
 					button.append(node('b', item.mentions ? `@${item.mentions}` : item.unread));
 				}
@@ -159,6 +169,7 @@ export function mount(host, context) {
 		const previous = feed.scrollHeight;
 		const top = feed.scrollTop;
 		const bottom = previous - top - feed.clientHeight < 50;
+		faces.release(feed);
 		images.clear(feed);
 		if (!root && before) {
 			feed.append(action('Загрузить предыдущие', () => loadPosts(true).catch(error)));
@@ -168,10 +179,17 @@ export function mount(host, context) {
 			const article = node('article', '');
 			article.dataset.post = post.id;
 			if (root && post.id === root) article.className = 'original';
-			article.append(node('strong', post.author), node('time', ` · ${new Date(post.time).toLocaleString('ru')}`));
+			if (post.person) {
+				article.classList.add('withAuthor');
+				article.append(faces.avatar(post.person));
+			}
+			const author = node('strong', post.person?.name || post.author);
+			author.title = `@${post.author}`;
+			article.append(author, node('time', ` · ${new Date(post.time).toLocaleString('ru')}`));
 			article.append(node('p', post.text));
 			if (post.attachments?.length) images.append(article, post.attachments);
 			else if (post.files) article.append(node('p', `Вложения: ${post.files} · откройте в Mattermost`));
+			article.append(reactions(post, call, notice));
 			if (!root) {
 				const reply = action(post.count ? `↳ Ответы · ${post.count}` : 'Ответить', () => open(room, post.id));
 				if (post.count) reply.className = 'hasReplies';
@@ -209,6 +227,7 @@ export function mount(host, context) {
 	}
 
 	function open(item, thread = '', focusPost = '') {
+		autocomplete.close();
 		images.close();
 		if (room) drafts.set(key(), message.value);
 		const same = item && item.id === room?.id;
@@ -220,6 +239,7 @@ export function mount(host, context) {
 		const returning = same && root && !thread;
 		if (!same) {
 			history = [];
+			faces.release(el('feed'));
 			images.clear(el('feed'));
 		}
 		const current = ++generation;
@@ -230,12 +250,16 @@ export function mount(host, context) {
 		posts = returning ? history : [];
 		before = returning ? channelCursor : '';
 		feed = el(root ? 'replies' : 'feed');
+		faces.release(el('replies'));
 		images.clear(el('replies'));
 		el('discussion').hidden = !root;
 		el('attachThread').disabled = true;
 		el(root ? 'discussion' : 'channel').append(el('editor'));
 		el('editor').hidden = !room;
-		if (!root && !returning) images.clear(feed);
+		if (!root && !returning) {
+			faces.release(feed);
+			images.clear(feed);
+		}
 		for (const article of el('feed').querySelectorAll('article')) {
 			article.classList.toggle('selected', article.dataset.post === root);
 		}
@@ -295,7 +319,8 @@ export function mount(host, context) {
 				delete account.ticket;
 			}
 			el('reconnect').hidden = true;
-			el('me').textContent = `@${account.username}`;
+			el('me').textContent = account.person?.name || `@${account.username}`;
+			el('me').title = `@${account.username}`;
 			el('team').textContent = '';
 			for (const item of account.teams) el('team').add(new Option(item.name, item.id));
 			if (linkedItem && account.teams.some((entry) => entry.id === linkedItem.team)) {
@@ -381,22 +406,26 @@ export function mount(host, context) {
 			if (current !== lookup) return;
 			const list = el('rooms');
 			list.classList.add('people');
+			faces.release(list);
 			list.textContent = '';
 			list.append(node('small', people.length ? 'Написать лично' : 'Никого не нашли'));
 			for (const user of people) {
-				list.append(action(`@${user.username}`, async () => {
+				const person = action('', async () => {
 					try {
 						const direct = await call('direct', { user: user.id });
 						if (current !== lookup) return;
 						el('query').value = '';
-						open({ id: direct.id, name: `@${user.username}` });
+						open({ id: direct.id, name: user.name, person: user, direct: true });
 						await loadRooms();
 					} catch (status) { error(status); }
-				}));
+				});
+				person.append(faces.avatar(user), node('span', user.name), node('small', `@${user.username}`));
+				list.append(person);
 			}
 		} catch (status) { error(status); }
 	};
 	el('send').onclick = async () => {
+		autocomplete.close();
 		const text = message.value;
 		const items = files.selected();
 		if ((!text.trim() && !items.length) || !room || el('send').disabled) return;
@@ -422,6 +451,7 @@ export function mount(host, context) {
 		}
 	};
 	message.onkeydown = (event) => {
+		if (autocomplete.handleKey(event)) return;
 		if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
 			event.preventDefault();
 			el('send').click();

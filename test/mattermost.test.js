@@ -17,6 +17,8 @@ const root = 'r'.repeat(26);
 const fileId = 'f'.repeat(26);
 const reply = 'a'.repeat(26);
 const sent = [];
+const changes = [];
+const alex = { id: peer, username: 'alex', first_name: 'Алексей', last_name: 'Примеров' };
 
 async function mock(url, options) {
 	assert.equal(new URL(url).origin, server);
@@ -25,7 +27,8 @@ async function mock(url, options) {
 	const post = { id: root, channel_id: channel, user_id: peer, message: '<b>Вопрос</b>', create_at: 1 };
 	const response = { ...post, id: reply, root_id: root, message: 'Ответ в ветке', create_at: 2 };
 	post.file_ids = [fileId];
-	if (path === `/files/${fileId}/thumbnail` || path === `/files/${fileId}/preview`) {
+	post.metadata = { reactions: [{ user_id: peer, emoji_name: 'heart' }] };
+	if (path === `/users/${peer}/image` || path === `/files/${fileId}/thumbnail` || path === `/files/${fileId}/preview`) {
 		const icon = new URL('./lib/server/chromium/appIcon.png', import.meta.resolve('playwright-core'));
 		return new Response(await readFile(icon), {
 			headers: { 'content-type': 'image/png' },
@@ -46,8 +49,12 @@ async function mock(url, options) {
 			{ id: direct, type: 'D', name: `${user}__${peer}`, total_msg_count: 0 },
 		],
 		[`/users/me/teams/${team}/channels/members`]: [],
-		'/users/ids': [{ id: peer, username: 'alex' }],
-		'/users/search': [{ id: peer, username: 'alex' }],
+		'/users/ids': [alex],
+		'/users/search': [alex],
+		'/users/status/ids': [{ user_id: peer, status: 'online' }],
+		'/users/autocomplete': { in_channel: [alex], out_of_channel: [] },
+		'/reactions': { status: 'OK' },
+		[`/users/${user}/posts/${root}/reactions/heart`]: { status: 'OK' },
 		'/channels/direct': { id: direct },
 		[`/channels/${channel}/posts`]: { order: [reply, root], posts: { [root]: post, [reply]: response } },
 		[`/channels/${direct}/posts`]: { posts: {} },
@@ -55,6 +62,12 @@ async function mock(url, options) {
 		'/posts': { id: 'new' },
 	};
 	if (path === '/posts') sent.push(JSON.parse(options.body));
+	if (path === '/reactions') changes.push(JSON.parse(options.body));
+	if (options.method === 'DELETE') changes.push(path);
+	if (path === '/users/autocomplete') {
+		assert.equal(new URL(url).searchParams.get('channel_id'), channel);
+		assert.equal(new URL(url).searchParams.get('name'), 'al');
+	}
 	assert.ok(routes[path], path);
 	return Response.json(routes[path]);
 }
@@ -83,7 +96,7 @@ test('panel → client → mock Mattermost: thread, compose, drafts, DM', async 
 	await host.exposeFunction('request', async ({ path, body, bytes }) => {
 		const data = path === '/upload' ? decodeUpload(Buffer.from(bytes)) : JSON.parse(body);
 		if (data.action === 'session' && data.ticket !== 'test-ticket') return { status: 401 };
-		if (data.action === 'preview') return { status: 200, bytes: Array.from(await client(data)) };
+		if (['preview', 'avatar'].includes(data.action)) return { status: 200, bytes: Array.from(await client(data)) };
 		if (data.action === 'login') {
 			assert.equal(data.server, server);
 			return { status: 200, body: JSON.stringify({ ...await client(data), ticket: 'test-ticket' }) };
@@ -115,10 +128,27 @@ test('panel → client → mock Mattermost: thread, compose, drafts, DM', async 
 	await page.fill('#server', server);
 	await page.fill('#token', 'test-fixture');
 	await page.getByText('Подключиться').click();
+	await page.locator('#rooms .avatar[data-status="online"] img').waitFor();
+	await page.locator('#rooms').getByText(`${alex.first_name} ${alex.last_name}`).waitFor();
 	await page.getByText('# Проект').click();
 	assert.equal(await page.evaluate(() => window.saved === 'test-ticket'), true);
 	await page.getByText('<b>Вопрос</b>').waitFor();
 	assert.equal(await page.locator('#feed article').count(), 1);
+	await page.locator('#feed .avatar img').waitFor();
+	await page.locator('#feed').getByText(`${alex.first_name} ${alex.last_name}`).waitFor();
+	await page.click('#feed [aria-label="Добавить реакцию"]');
+	await page.click('#feed .emojiPicker [title=":heart:"]');
+	await page.locator('#feed .reactions [aria-pressed="true"]').getByText('❤️ 2').click();
+	await page.locator('#feed .reactions [aria-pressed="false"]').getByText('❤️ 1').waitFor();
+	assert.deepEqual(changes, [
+		{ user_id: user, post_id: root, emoji_name: 'heart' },
+		`/users/${user}/posts/${root}/reactions/heart`,
+	]);
+	await page.fill('#message', 'Привет @al');
+	await page.locator('#mentions [role="option"]').waitFor();
+	await page.press('#message', 'Enter');
+	assert.equal(await page.inputValue('#message'), 'Привет @alex ');
+	assert.equal(sent.length, 0);
 	await page.click('#feed .thumbnail:enabled');
 	await page.locator('#full img').waitFor();
 	assert.ok(await page.locator('#full img').evaluate((image) => image.naturalWidth > 0));
@@ -134,7 +164,12 @@ test('panel → client → mock Mattermost: thread, compose, drafts, DM', async 
 	await page.setInputFiles('#picker', 'LICENSE.zod');
 	await page.getByText('↳ Ответы · 1').click();
 	await page.locator('#replies').getByText('Ответ в ветке').waitFor();
+	await page.locator('#replies .thumbnail').scrollIntoViewIfNeeded();
 	await page.locator('#replies .thumbnail img').waitFor();
+	await page.fill('#message', '@al');
+	await page.click('#mentions button');
+	assert.equal(await page.inputValue('#message'), '@alex ');
+	await page.fill('#message', '');
 	await page.click('#attachThread');
 	await page.selectOption('#sessions', 'other');
 	await page.click('#link');

@@ -30,7 +30,7 @@
 			<header><strong id="me"></strong><button id="logout">Выйти</button></header>
 			<select id="team" aria-label="Команда"></select>
 			<div id="find">
-				<input id="query" type="search" placeholder="Канал или человек" aria-label="Поиск">
+				<input id="query" type="search" placeholder="Найти канал или человека" aria-label="Поиск">
 				<button type="button" id="people">Люди</button>
 			</div>
 			<nav id="rooms"></nav>
@@ -44,12 +44,13 @@
 			</header>
 			<div id="feed"></div>
 			<div id="editor" hidden>
+				<div id="mentions" role="listbox" aria-label="Упомянуть пользователя" hidden></div>
 				<small id="destination"></small>
 				<div id="attachments" aria-live="polite"></div>
 				<div id="composer">
 					<input id="picker" type="file" multiple hidden>
 					<button type="button" id="attach" aria-label="Прикрепить файлы" title="Прикрепить файлы (⌘V)">＋</button>
-					<textarea id="message" rows="2" maxlength="10000" aria-label="Сообщение"></textarea>
+					<textarea id="message" rows="2" maxlength="10000" aria-label="Сообщение" aria-autocomplete="list" aria-controls="mentions"></textarea>
 					<button type="button" id="send" class="primary">Отправить</button>
 				</div>
 			</div>
