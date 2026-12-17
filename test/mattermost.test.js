@@ -33,7 +33,7 @@ async function mock(url, options) {
 	}
 	const routes = {
 		'/users/me': { id: user, username: 'me' },
-		'/users/me/teams': [{ id: team, display_name: 'Team' }],
+		'/users/me/teams': [{ id: team, display_name: 'Team', name: 'example' }],
 		[`/users/me/teams/${team}/channels`]: [
 			{ id: channel, type: 'O', display_name: 'Проект', total_msg_count: 0 },
 			{ id: direct, type: 'D', name: `${user}__${peer}`, total_msg_count: 0 },
@@ -69,6 +69,10 @@ test('panel → client → mock Mattermost: thread, compose, drafts, DM', async 
 	host.setDefaultTimeout(3000);
 	const client = await createClient(server, 'test-fixture', mock);
 	const prompts = [];
+	const chips = [];
+	const links = [];
+	await host.exposeFunction('attach', (value) => chips.push(value));
+	await host.exposeFunction('linkSession', (value) => links.push(value));
 	await host.exposeFunction('request', async ({ path, body, bytes }) => {
 		const data = path === '/upload' ? decodeUpload(Buffer.from(bytes)) : JSON.parse(body);
 		if (data.action === 'session') return { status: 401 };
@@ -87,8 +91,11 @@ test('panel → client → mock Mattermost: thread, compose, drafts, DM', async 
 	await page.addScriptTag({ content: `${bundle.outputFiles[0].text}
 		panel.mount({
 			serviceRequest: data => window.request({...data, bytes: data.bytes && Array.from(data.bytes)}),
-			compose: window.compose, setBadge: async () => {}
-		});` });
+			compose: window.compose, setBadge: async () => {}, attach: window.attach,
+			onSession: () => {}, onItem: handler => { window.reopen = handler; }, sessionLink: window.linkSession,
+			listProjects: async () => ({ projects: [{ id: 'project', directory: '/project' }] }),
+			listSessions: async () => ({ sessions: [{ id: 'chat', title: 'Chat' }, { id: 'other', title: 'Other' }] })
+		}, { surface: 'page', directory: '/project', session: { id: 'chat', title: 'Chat' } });` });
 	await page.fill('#server', server);
 	await page.fill('#token', 'test-fixture');
 	await page.getByText('Подключиться').click();
@@ -96,10 +103,27 @@ test('panel → client → mock Mattermost: thread, compose, drafts, DM', async 
 	await page.getByText('<b>Вопрос</b>').waitFor();
 	assert.equal(await page.locator('#feed article').count(), 1);
 	assert.equal(await page.locator('#feed').getByText('Ответ в ветке').count(), 0);
+	await page.click('#feed .linkPost');
+	await page.click('#toDraft');
+	await page.locator('#target').waitFor({ state: 'hidden' });
+	assert.equal(chips[0].url, `${server}/example/pl/${root}`);
+	assert.doesNotMatch(chips[0].text, /Ответ в ветке/);
 	await page.fill('textarea', 'черновик');
 	await page.setInputFiles('#picker', 'LICENSE.zod');
 	await page.getByText('↳ Ответы · 1').click();
 	await page.locator('#replies').getByText('Ответ в ветке').waitFor();
+	await page.click('#attachThread');
+	await page.selectOption('#sessions', 'other');
+	await page.click('#link');
+	await page.locator('#target').waitFor({ state: 'hidden' });
+	assert.equal(links[0].sessionId, 'other');
+	assert.match(links[0].text, /Вопрос[\s\S]+Ответ в ветке/);
+	assert.notEqual(links[0].id, chips[0].id);
+	await page.locator('#replies .linkPost').last().click();
+	await page.click('#toDraft');
+	await page.locator('#target').waitFor({ state: 'hidden' });
+	assert.equal(chips[1].url, `${server}/example/pl/${reply}`);
+	assert.doesNotMatch(chips[1].text, /Вопрос/);
 	assert.equal(await page.locator('#attachments button').count(), 0);
 	assert.equal(await page.locator('#feed').isVisible(), false);
 	await host.locator('iframe').evaluate((frame) => { frame.width = '1150'; });
@@ -148,4 +172,20 @@ test('panel → client → mock Mattermost: thread, compose, drafts, DM', async 
 		{ channel_id: direct, root_id: '', message: 'личное' },
 	]);
 	assert.equal(await page.evaluate(() => document.body.scrollWidth), 360);
+	await page.evaluate((chip) => window.reopen(chip), chips[1]);
+	await page.locator('#replies .selected').getByText('Ответ в ветке').waitFor();
+	await page.setContent(html.replace('<script src="main.js"></script>', ''));
+	await page.addScriptTag({ content: `${bundle.outputFiles[0].text}
+		panel.mount({
+			serviceRequest: window.request, attach: window.attach, setBadge: async () => {},
+			onSession: () => {}, onItem: callback => callback(${JSON.stringify(links[0])}),
+			close: async () => { document.body.dataset.closed = 'true'; }
+		}, { surface: 'dialog' });` });
+	await page.fill('#server', server);
+	await page.fill('#token', 'test-fixture');
+	await page.click('#connect');
+	await page.click('#attachThread');
+	await page.waitForFunction(() => document.body.dataset.closed === 'true');
+	assert.equal(chips[2].id, `thread-${root}`);
+	assert.match(chips[2].text, /Вопрос[\s\S]+Ответ в ветке/);
 });

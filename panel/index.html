@@ -55,9 +55,23 @@
 				<strong id="threadTitle"></strong>
 				<button id="agent">Агенту</button>
 			</header>
+			<button id="attachThread" disabled>Прикрепить тред к сессии</button>
 			<div id="replies"></div>
 		</section>
 	</main>
+	<div id="target" hidden>
+		<div role="dialog" aria-modal="true" aria-labelledby="targetTitle">
+			<header>
+				<strong id="targetTitle"></strong>
+				<button id="cancelTarget" aria-label="Закрыть">×</button>
+			</header>
+			<small id="preview"></small>
+			<button id="toDraft" class="primary">Прикрепить к черновику чата</button>
+			<label for="sessions">Или сохранить ссылку в сессии проекта</label>
+			<select id="sessions"></select>
+			<button id="link" disabled>Сохранить в сессии</button>
+		</div>
+	</div>
 	<script src="main.js"></script>
 </body>
 </html>

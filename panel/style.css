@@ -39,6 +39,13 @@ textarea { resize: vertical; max-height: 35vh }
 .original, .selected, .hasReplies { background: #668aff1a }
 .selected, .original { box-shadow: inset .2em 0 #668aff }
 .hasReplies { color: inherit; padding: .25em .65em; font-weight: 600 }
+.linkPost { margin-left: .8em; color: var(--oc-primary-text, inherit) }
+#attachThread { background: #668aff1a; margin: .6em; color: var(--oc-primary-text, inherit) }
+#target { position: fixed; inset: 0; display: grid; place-items: center; background: #0006; padding: .8em }
+#target > div { display: grid; grid-template-columns: minmax(0, 1fr); gap: .85em; width: min(100%, 30em); max-height: 90vh; overflow: auto; border-radius: .9em; padding: 1.2em; background: var(--oc-bg, white); box-shadow: 0 .5em 3em #0003 }
+#preview { overflow-wrap: anywhere; white-space: pre-wrap; max-height: 8em; overflow: auto }
+#link { border-color: var(--oc-border, #90909050) }
+#notice { position: relative; z-index: 1 }
 .thread #destination { color: inherit; background: #668aff1a; padding-bottom: .65em }
 .thread #channel { display: none }
 @media (min-width: 980px) {

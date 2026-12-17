@@ -8,5 +8,5 @@ host.onReady((context) => {
 	applyHostReady(context, document.documentElement);
 	if (mounted) return;
 	mounted = true;
-	mount(host);
+	mount(host, context);
 });

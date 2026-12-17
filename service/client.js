@@ -26,8 +26,8 @@ export async function createClient(server, token, request = fetch) {
 
 	const me = await api('/users/me');
 	const names = new Map([[id(me.id), me.username]]);
-	const teams = (await api('/users/me/teams')).map(({ id, display_name }) => ({
-		id, name: display_name,
+	const teams = (await api('/users/me/teams')).map(({ id, display_name, name }) => ({
+		id, name: display_name, slug: name,
 	}));
 
 	async function resolve(users) {
@@ -89,7 +89,7 @@ export async function createClient(server, token, request = fetch) {
 		switch (data.action) {
 			case 'login':
 			case 'session':
-				return { username: me.username, teams };
+				return { username: me.username, teams, origin };
 			case 'channels':
 				return channels(data.team);
 			case 'posts':

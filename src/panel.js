@@ -1,4 +1,5 @@
 import { attachments } from './attachments.js';
+import { contextItem, sessionPicker } from './session.js';
 
 const el = (id) => document.getElementById(id);
 
@@ -14,11 +15,14 @@ function action(label, handler) {
 	return button;
 }
 
-export function mount(host) {
+export function mount(host, context) {
 	let feed = el('feed');
 	const message = el('message');
 	const drafts = new Map();
 	let team = '';
+	let account;
+	let linkedItem;
+	const pick = sessionPicker(host, context, notice);
 	let rooms = [];
 	let room;
 	let root = '';
@@ -41,6 +45,8 @@ export function mount(host) {
 	}
 
 	function reset() {
+		account = null;
+		el('cancelTarget').click();
 		team = '';
 		rooms = [];
 		open(null);
@@ -99,9 +105,26 @@ export function mount(host) {
 		const count = rooms.filter((item) => item.unread || item.mentions).length;
 		host.setBadge(count || null).catch(() => {});
 		if (!el('rooms').classList.contains('people')) renderRooms();
+		if (linkedItem && linkedItem.team === team) {
+			const selected = linkedItem;
+			linkedItem = null;
+			const source = rooms.find((entry) => entry.id === selected.channel);
+			if (source) open(source, selected.root, selected.post);
+			else notice('Канал из вложения недоступен.');
+		}
 	}
 
+	host.onItem((item) => {
+		if (item?.providerId !== 'mattermost' || !item.data?.root) return;
+		linkedItem = item.data;
+		if (!account || !account.teams.some((entry) => entry.id === linkedItem.team)) return;
+		team = linkedItem.team;
+		el('team').value = team;
+		loadRooms().catch(error);
+	});
+
 	function renderPosts(older = false) {
+		el('attachThread').disabled = !root || posts[0]?.id !== root;
 		const previous = feed.scrollHeight;
 		const top = feed.scrollTop;
 		const bottom = previous - top - feed.clientHeight < 50;
@@ -122,6 +145,10 @@ export function mount(host) {
 				if (post.count) reply.className = 'hasReplies';
 				article.append(reply);
 			}
+			const source = room;
+			const button = action('Прикрепить к сессии', () => pick(contextItem(account, team, source, [post], false)));
+			button.className = 'linkPost';
+			article.append(button);
 			feed.append(article);
 			if (root && post.id === root) feed.append(node('small', `Ответы · ${posts.length - 1}`));
 		}
@@ -149,7 +176,7 @@ export function mount(host) {
 		return `${room?.id}:${root}`;
 	}
 
-	function open(item, thread = '') {
+	function open(item, thread = '', focusPost = '') {
 		if (room) drafts.set(key(), message.value);
 		const same = item && item.id === room?.id;
 		if (same && !root && thread) {
@@ -172,6 +199,7 @@ export function mount(host) {
 		feed = el(root ? 'replies' : 'feed');
 		el('replies').textContent = '';
 		el('discussion').hidden = !root;
+		el('attachThread').disabled = true;
 		el(root ? 'discussion' : 'channel').append(el('editor'));
 		el('editor').hidden = !room;
 		if (!root && !returning) feed.textContent = '';
@@ -193,6 +221,11 @@ export function mount(host) {
 		renderRooms();
 		if (!room) return;
 		loadPosts().then(async () => {
+			if (focusPost && current === generation) {
+				const entry = [...feed.querySelectorAll('article')].find((row) => row.dataset.post === focusPost);
+				entry?.classList.add('selected');
+				entry?.scrollIntoView({ block: 'center' });
+			}
 			if (current !== generation || root || document.hidden || !(room.unread || room.mentions)) return;
 			await call('view', { channel: room.id });
 			if (current === generation) await loadRooms();
@@ -213,10 +246,13 @@ export function mount(host) {
 
 	async function connect(token) {
 		try {
-			const account = await call(token ? 'login' : 'session', { token, server: el('server').value.trim() });
+			account = await call(token ? 'login' : 'session', { token, server: el('server').value.trim() });
 			el('me').textContent = `@${account.username}`;
 			el('team').textContent = '';
 			for (const item of account.teams) el('team').add(new Option(item.name, item.id));
+			if (linkedItem && account.teams.some((entry) => entry.id === linkedItem.team)) {
+				el('team').value = linkedItem.team;
+			}
 			el('login').hidden = true;
 			el('app').hidden = false;
 			team = el('team').value;
@@ -321,6 +357,9 @@ export function mount(host) {
 			event.preventDefault();
 			el('send').click();
 		}
+	};
+	el('attachThread').onclick = () => {
+		if (root && posts[0]?.id === root) pick(contextItem(account, team, room, posts, true));
 	};
 	el('agent').onclick = async () => {
 		if (!root || !posts.length) return;
