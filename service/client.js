@@ -8,7 +8,7 @@ export async function createClient(server, token, request = fetch) {
 	const { origin } = new URL(server);
 	if (typeof token !== 'string' || !/^[\w.-]{10,4096}$/.test(token)) throw 401;
 
-	async function api(path, data) {
+	async function api(path, data, image = false) {
 		const multipart = data instanceof FormData;
 		const response = await request(`${origin}/api/v4${path}`, {
 			method: data ? 'POST' : 'GET',
@@ -21,6 +21,17 @@ export async function createClient(server, token, request = fetch) {
 			signal: AbortSignal.timeout(12000),
 		});
 		if (!response.ok) throw response.status;
+		if (image) {
+			if (!/^image\/(png|jpeg|gif|webp|avif|bmp)(;|$)/i.test(response.headers.get('content-type') || '')) throw 415;
+			const chunks = [];
+			let size = 0;
+			for await (const chunk of response.body) {
+				size += chunk.length;
+				if (size > 12 * 1024 ** 2) throw 413;
+				chunks.push(chunk);
+			}
+			return Buffer.concat(chunks);
+		}
 		return response.json();
 	}
 
@@ -78,7 +89,15 @@ export async function createClient(server, token, request = fetch) {
 		const items = list.sort((a, b) => a.create_at - b.create_at).map((p) => ({
 			id: p.id, root: p.root_id, count: Math.max(p.reply_count || 0, replies.get(p.id) || 0), time: p.create_at,
 			author: names.get(p.user_id) || 'Mattermost', text: p.message,
-			files: p.file_ids?.length || 0,
+			files: p.file_ids?.length || p.metadata?.files?.length || 0,
+			attachments: (p.file_ids?.length ? p.file_ids : (p.metadata?.files || []).map((file) => file.id))
+				.map((key) => {
+					const file = p.metadata?.files?.find((entry) => entry.id === key);
+					return {
+						id: key, name: file?.name || 'Вложение',
+						image: !file?.mime_type || file.mime_type.startsWith('image/') || file.has_preview_image,
+					};
+				}),
 		}));
 		const beforeId = !data.root && (ordered.length >= 40 || result.prev_post_id)
 			? ordered[ordered.length - 1] : '';
@@ -94,6 +113,17 @@ export async function createClient(server, token, request = fetch) {
 				return channels(data.team);
 			case 'posts':
 				return posts(data);
+			case 'preview': {
+				const path = `/files/${id(data.file)}`;
+				try {
+					return await api(`${path}/${data.large ? 'preview' : 'thumbnail'}`, undefined, true);
+				} catch (status) {
+					if (![400, 404, 415, 501].includes(status)) throw status;
+					const info = await api(`${path}/info`);
+					if (!info.mime_type?.startsWith('image/') || info.size > 12 * 1024 ** 2) throw 415;
+					return api(path, undefined, true);
+				}
+			}
 			case 'people': {
 				if (typeof data.term !== 'string' || data.term.trim().length < 2) throw 400;
 				const users = await api('/users/search', { term: data.term, limit: 15 });

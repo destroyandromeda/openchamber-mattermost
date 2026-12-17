@@ -24,6 +24,13 @@ async function mock(url, options) {
 	const path = new URL(url).pathname.slice('/api/v4'.length);
 	const post = { id: root, channel_id: channel, user_id: peer, message: '<b>Вопрос</b>', create_at: 1 };
 	const response = { ...post, id: reply, root_id: root, message: 'Ответ в ветке', create_at: 2 };
+	post.file_ids = [fileId];
+	if (path === `/files/${fileId}/thumbnail` || path === `/files/${fileId}/preview`) {
+		const icon = new URL('./lib/server/chromium/appIcon.png', import.meta.resolve('playwright-core'));
+		return new Response(await readFile(icon), {
+			headers: { 'content-type': 'image/png' },
+		});
+	}
 	if (path === '/files') {
 		assert.equal(options.body.get('channel_id'), channel);
 		const file = options.body.get('files');
@@ -76,6 +83,7 @@ test('panel → client → mock Mattermost: thread, compose, drafts, DM', async 
 	await host.exposeFunction('request', async ({ path, body, bytes }) => {
 		const data = path === '/upload' ? decodeUpload(Buffer.from(bytes)) : JSON.parse(body);
 		if (data.action === 'session') return { status: 401 };
+		if (data.action === 'preview') return { status: 200, bytes: Array.from(await client(data)) };
 		if (data.action === 'login') assert.equal(data.server, server);
 		return { status: 200, body: JSON.stringify(await client(data)) };
 	});
@@ -90,7 +98,11 @@ test('panel → client → mock Mattermost: thread, compose, drafts, DM', async 
 	});
 	await page.addScriptTag({ content: `${bundle.outputFiles[0].text}
 		panel.mount({
-			serviceRequest: data => window.request({...data, bytes: data.bytes && Array.from(data.bytes)}),
+			serviceRequest: async data => {
+				const result = await window.request({...data, bytes: data.bytes && Array.from(data.bytes)});
+				if (result.bytes) result.bytes = new Uint8Array(result.bytes);
+				return result;
+			},
 			compose: window.compose, setBadge: async () => {}, attach: window.attach,
 			onSession: () => {}, onItem: handler => { window.reopen = handler; }, sessionLink: window.linkSession,
 			listProjects: async () => ({ projects: [{ id: 'project', directory: '/project' }] }),
@@ -102,6 +114,11 @@ test('panel → client → mock Mattermost: thread, compose, drafts, DM', async 
 	await page.getByText('# Проект').click();
 	await page.getByText('<b>Вопрос</b>').waitFor();
 	assert.equal(await page.locator('#feed article').count(), 1);
+	await page.click('#feed .thumbnail:enabled');
+	await page.locator('#full img').waitFor();
+	assert.ok(await page.locator('#full img').evaluate((image) => image.naturalWidth > 0));
+	await page.press('#closeImage', 'Escape');
+	await page.locator('#viewer').waitFor({ state: 'hidden' });
 	assert.equal(await page.locator('#feed').getByText('Ответ в ветке').count(), 0);
 	await page.click('#feed .linkPost');
 	await page.click('#toDraft');
@@ -112,6 +129,7 @@ test('panel → client → mock Mattermost: thread, compose, drafts, DM', async 
 	await page.setInputFiles('#picker', 'LICENSE.zod');
 	await page.getByText('↳ Ответы · 1').click();
 	await page.locator('#replies').getByText('Ответ в ветке').waitFor();
+	await page.locator('#replies .thumbnail img').waitFor();
 	await page.click('#attachThread');
 	await page.selectOption('#sessions', 'other');
 	await page.click('#link');

@@ -40,6 +40,10 @@ createServer(async (req, res) => {
 		}
 		const buffer = Buffer.concat(chunks);
 		const result = await handle(upload ? decodeUpload(buffer) : JSON.parse(buffer.toString()));
+		if (Buffer.isBuffer(result)) {
+			res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Cache-Control': 'no-store' });
+			return res.end(result);
+		}
 		res.setHeader('Content-Type', 'application/json');
 		res.end(JSON.stringify(result));
 	} catch (error) {

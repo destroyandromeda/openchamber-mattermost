@@ -1,5 +1,6 @@
 import { attachments } from './attachments.js';
 import { contextItem, sessionPicker } from './session.js';
+import { previews } from './previews.js';
 
 const el = (id) => document.getElementById(id);
 
@@ -37,6 +38,7 @@ export function mount(host, context) {
 	let pending = false;
 	let noticeTimer;
 	const files = attachments(host, () => room ? key() : '', notice);
+	const images = previews(host);
 
 	function notice(text) {
 		clearTimeout(noticeTimer);
@@ -128,7 +130,7 @@ export function mount(host, context) {
 		const previous = feed.scrollHeight;
 		const top = feed.scrollTop;
 		const bottom = previous - top - feed.clientHeight < 50;
-		feed.textContent = '';
+		images.clear(feed);
 		if (!root && before) {
 			feed.append(action('Загрузить предыдущие', () => loadPosts(true).catch(error)));
 		}
@@ -139,7 +141,8 @@ export function mount(host, context) {
 			if (root && post.id === root) article.className = 'original';
 			article.append(node('strong', post.author), node('time', ` · ${new Date(post.time).toLocaleString('ru')}`));
 			article.append(node('p', post.text));
-			if (post.files) article.append(node('p', `Вложения: ${post.files} · откройте в Mattermost`));
+			if (post.attachments?.length) images.append(article, post.attachments);
+			else if (post.files) article.append(node('p', `Вложения: ${post.files} · откройте в Mattermost`));
 			if (!root) {
 				const reply = action(post.count ? `↳ Ответы · ${post.count}` : 'Ответить', () => open(room, post.id));
 				if (post.count) reply.className = 'hasReplies';
@@ -177,6 +180,7 @@ export function mount(host, context) {
 	}
 
 	function open(item, thread = '', focusPost = '') {
+		images.close();
 		if (room) drafts.set(key(), message.value);
 		const same = item && item.id === room?.id;
 		if (same && !root && thread) {
@@ -187,7 +191,7 @@ export function mount(host, context) {
 		const returning = same && root && !thread;
 		if (!same) {
 			history = [];
-			el('feed').textContent = '';
+			images.clear(el('feed'));
 		}
 		const current = ++generation;
 		lookup++;
@@ -197,12 +201,12 @@ export function mount(host, context) {
 		posts = returning ? history : [];
 		before = returning ? channelCursor : '';
 		feed = el(root ? 'replies' : 'feed');
-		el('replies').textContent = '';
+		images.clear(el('replies'));
 		el('discussion').hidden = !root;
 		el('attachThread').disabled = true;
 		el(root ? 'discussion' : 'channel').append(el('editor'));
 		el('editor').hidden = !room;
-		if (!root && !returning) feed.textContent = '';
+		if (!root && !returning) images.clear(feed);
 		for (const article of el('feed').querySelectorAll('article')) {
 			article.classList.toggle('selected', article.dataset.post === root);
 		}
