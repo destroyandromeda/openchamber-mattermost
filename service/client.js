@@ -20,6 +20,12 @@ export async function createClient(server, token, request = fetch) {
 			redirect: 'error',
 			signal: AbortSignal.timeout(12000),
 		});
+		if (response.status === 401) {
+			if (path !== '/users/me') throw 401;
+			const failure = await response.json().catch(() => null);
+			if (failure?.status_code === 401 && failure.id) throw 401;
+			throw 502;
+		}
 		if (!response.ok) throw response.status;
 		if (image) {
 			if (!/^image\/(png|jpeg|gif|webp|avif|bmp)(;|$)/i.test(response.headers.get('content-type') || '')) throw 415;
@@ -37,7 +43,10 @@ export async function createClient(server, token, request = fetch) {
 
 	const me = await api('/users/me');
 	const names = new Map([[id(me.id), me.username]]);
-	const teams = (await api('/users/me/teams')).map(({ id, display_name, name }) => ({
+	const teams = (await api('/users/me/teams').catch((status) => {
+		if (status === 401) throw 403;
+		throw status;
+	})).map(({ id, display_name, name }) => ({
 		id, name: display_name, slug: name,
 	}));
 
@@ -106,6 +115,9 @@ export async function createClient(server, token, request = fetch) {
 
 	return async (data) => {
 		switch (data.action) {
+			case 'verify':
+				await api('/users/me');
+				return null;
 			case 'login':
 			case 'session':
 				return { username: me.username, teams, origin };

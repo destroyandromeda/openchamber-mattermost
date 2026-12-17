@@ -1,29 +1,12 @@
 import { createServer } from 'node:http';
-import { createClient } from './client.js';
+import { createSession } from './session.js';
 import { decodeUpload } from './upload.js';
 
 const port = Number(process.env.OPENCHAMBER_SERVICE_PORT);
 const key = process.env.OPENCHAMBER_SERVICE_TOKEN;
 if (!key || !port) throw new Error('Запустите через OpenChamber');
 
-let client;
-let version = 0;
-
-async function handle(data) {
-	if (data.action === 'logout') {
-		version++;
-		client = undefined;
-		return null;
-	}
-	if (data.action === 'login') {
-		const next = ++version;
-		const session = await createClient(data.server, data.token);
-		if (version !== next) throw new Error();
-		client = session;
-	}
-	if (!client) throw 401;
-	return client(data);
-}
+const handle = createSession();
 
 createServer(async (req, res) => {
 	if (req.headers.authorization !== `Bearer ${key}`) return res.writeHead(401).end();

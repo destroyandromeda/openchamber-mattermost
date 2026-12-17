@@ -1,0 +1,51 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { createSession } from '../service/session.js';
+import { credentials } from '../service/credentials.js';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+
+test('restore after restart, keep credentials on transient errors, forget on verified expiry and logout', async (t) => {
+	const directory = await mkdtemp(join(tmpdir(), 'mattermost-test-'));
+	t.after(() => rm(directory, { recursive: true, force: true }));
+	let failure;
+	let attempts = 0;
+	const login = { action: 'login', server: 'https://chat.example.com', token: 'synthetic-test-only' };
+	const restart = () => createSession(credentials(directory), async (server, token) => {
+		attempts++;
+		assert.ok(server === login.server && token === login.token);
+		if (failure) throw failure;
+		return async ({ action }) => {
+			if (action === 'channels') throw 401;
+			if (action === 'verify' && failure) throw failure;
+			return { origin: server };
+		};
+	});
+	const session = { action: 'session' };
+	const channels = { action: 'channels' };
+	const first = restart();
+	await assert.rejects(first(session), (status) => status === 401);
+	session.ticket = (await first(login)).ticket;
+	assert.ok(!session.ticket.includes(login.token));
+	await assert.rejects(restart()({ ...session, ticket: 'bad-ticket' }), (status) => status === 401);
+	const second = restart();
+	await assert.rejects(second(channels), (status) => status === 428);
+	failure = 502;
+	await assert.rejects(second(session), (status) => status === 502);
+	assert.ok(await credentials(directory).open(session.ticket));
+	failure = null;
+	const accounts = await Promise.all([second(session), second(session)]);
+	assert.equal(attempts, 3);
+	assert.deepEqual(accounts[0], { origin: login.server });
+	await assert.rejects(second(channels), (status) => status === 403);
+	assert.ok(await credentials(directory).open(session.ticket));
+	failure = 401;
+	await assert.rejects(second(channels), (status) => status === 401);
+	assert.equal(await credentials(directory).open(session.ticket), null);
+	failure = null;
+	session.ticket = (await second(login)).ticket;
+	await second({ action: 'logout' });
+	await assert.rejects(restart()(session), (status) => status === 401);
+	assert.equal(await credentials(directory).open(session.ticket), null);
+});

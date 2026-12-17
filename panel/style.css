@@ -8,7 +8,7 @@ button:hover, .active, article:hover { background: var(--oc-muted-surface, #9090
 button:disabled { opacity: .55; cursor: default }
 .primary, .primary:hover, b { background: #3757be; color: white }
 #notice:not(:empty) { padding: .6em; background: #dc9f2222; text-align: center }
-#login { width: min(100%, 26em); margin: auto; padding: 1.5em; display: grid; gap: .8em }
+#login, #reconnect { width: min(100%, 26em); margin: auto; padding: 1.5em; display: grid; gap: .8em }
 main { display: grid; grid-template-columns: minmax(15em, 29%) 1fr; flex: 1; min-height: 0 }
 aside, section { display: flex; flex-direction: column; min-height: 0; min-width: 0 }
 aside { padding: .6em; border-right: 1px solid var(--oc-border, #90909050); gap: .6em }

@@ -37,6 +37,11 @@ export function mount(host, context) {
 	let lookup = 0;
 	let pending = false;
 	let noticeTimer;
+	let retryTimer;
+	const storage = { scope: 'device' };
+	const ticketKey = 'mattermost-session-v1';
+	const serverKey = 'mattermost-server';
+	let restoring;
 	const files = attachments(host, () => room ? key() : '', notice);
 	const images = previews(host);
 
@@ -47,6 +52,9 @@ export function mount(host, context) {
 	}
 
 	function reset() {
+		clearTimeout(retryTimer);
+		if (account?.origin) el('server').value = account.origin;
+		el('reconnect').hidden = true;
 		account = null;
 		el('cancelTarget').click();
 		team = '';
@@ -60,12 +68,32 @@ export function mount(host, context) {
 		host.setBadge(null).catch(() => {});
 	}
 
-	async function call(action, fields = {}) {
+	async function request(action, fields = {}) {
 		const result = await host.serviceRequest({
 			method: 'POST', path: '/mattermost', body: JSON.stringify({ action, ...fields }),
 		});
 		if (result.status !== 200) throw result.status;
 		return JSON.parse(result.body);
+	}
+
+	function restore() {
+		if (!restoring) {
+			restoring = host.storage.get(ticketKey, storage)
+				.then((ticket) => request('session', { ticket }))
+				.finally(() => { restoring = null; });
+		}
+		return restoring;
+	}
+
+	async function call(action, fields = {}) {
+		try {
+			return await request(action, fields);
+		} catch (status) {
+			// 428 is returned before the service dispatches an operation.
+			if (status !== 428) throw status;
+			await restore();
+			return request(action, fields);
+		}
 	}
 
 	function error(status) {
@@ -75,6 +103,7 @@ export function mount(host, context) {
 			401: 'Войдите заново с личным токеном Mattermost.',
 			403: 'Нет доступа к этой операции.',
 			429: 'Слишком много запросов. Попробуйте позже.',
+			503: 'Недоступно хранилище OpenChamber.',
 		}[status] || 'Не удалось выполнить запрос. Проверьте подключение и разрешения расширения.');
 	}
 
@@ -249,8 +278,23 @@ export function mount(host, context) {
 	}
 
 	async function connect(token) {
+		clearTimeout(retryTimer);
+		el('retry').hidden = true;
+		el('forget').hidden = true;
+		el('connectionStatus').textContent = 'Восстанавливаем подключение…';
 		try {
-			account = await call(token ? 'login' : 'session', { token, server: el('server').value.trim() });
+			account = token ? await call('login', { token, server: el('server').value.trim() }) : await restore();
+			if (token) {
+				try {
+					if (!account.ticket) throw 503;
+					await host.storage.set(ticketKey, account.ticket, storage);
+					await host.storage.set(serverKey, account.origin, storage);
+				} catch {
+					notice('Вход выполнен, но сохранить его не удалось. Проверьте хранилище OpenChamber.');
+				}
+				delete account.ticket;
+			}
+			el('reconnect').hidden = true;
 			el('me').textContent = `@${account.username}`;
 			el('team').textContent = '';
 			for (const item of account.teams) el('team').add(new Option(item.name, item.id));
@@ -263,8 +307,21 @@ export function mount(host, context) {
 			if (!team) return notice('В аккаунте нет команд.');
 			await refresh();
 		} catch (status) {
-			reset();
-			if (token || status !== 401) error(status);
+			if (token || status === 401) {
+				reset();
+				if (!token) {
+					const server = await host.storage.get(serverKey, storage).catch(() => null);
+					if (server && !el('server').value) el('server').value = server;
+				}
+				if (token) error(status);
+				return;
+			}
+			el('connectionStatus').textContent = status === 503
+				? 'Недоступно хранилище OpenChamber. Повторите подключение.'
+				: 'Нет связи с Mattermost. Повторим подключение через 30 секунд.';
+			el('retry').hidden = false;
+			el('forget').hidden = false;
+			if (status !== 503) retryTimer = setTimeout(() => connect(), 30000);
 		}
 	}
 
@@ -292,7 +349,15 @@ export function mount(host, context) {
 			button.textContent = 'Подключиться';
 		}
 	};
-	el('logout').onclick = () => call('logout').then(reset).catch(error);
+	el('retry').onclick = () => connect();
+	el('forget').onclick = el('logout').onclick = () => {
+		clearTimeout(retryTimer);
+		call('logout').then(async () => {
+			reset();
+			el('server').value = '';
+			await Promise.all([ticketKey, serverKey].map((key) => host.storage.delete(key, storage)));
+		}).catch(error);
+	};
 	el('team').onchange = () => {
 		team = el('team').value;
 		rooms = [];

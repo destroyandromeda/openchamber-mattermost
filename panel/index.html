@@ -8,6 +8,12 @@
 </head>
 <body>
 	<div id="notice" role="status"></div>
+	<div id="reconnect">
+		<strong>Mattermost</strong>
+		<span id="connectionStatus" role="status">Восстанавливаем подключение…</span>
+		<button id="retry" hidden>Повторить сейчас</button>
+		<button id="forget" hidden>Выйти и удалить сохранённый вход</button>
+	</div>
 	<div id="login" hidden>
 		<strong>Mattermost</strong>
 		<label for="server">Адрес вашего сервера</label>
@@ -15,7 +21,7 @@
 		<small>Проверьте адрес: токен будет отправлен на этот сервер.</small>
 		<label for="token">Личный токен Mattermost</label>
 		<input type="password" id="token" required autocomplete="off">
-		<small>Токен остаётся в памяти сервиса до выхода или его остановки.</small>
+		<small>Вход сохранится на этом устройстве. «Выйти» удалит сохранённые данные.</small>
 		<button type="button" id="connect" class="primary">Подключиться</button>
 	</div>
 

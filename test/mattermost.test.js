@@ -82,9 +82,12 @@ test('panel → client → mock Mattermost: thread, compose, drafts, DM', async 
 	await host.exposeFunction('linkSession', (value) => links.push(value));
 	await host.exposeFunction('request', async ({ path, body, bytes }) => {
 		const data = path === '/upload' ? decodeUpload(Buffer.from(bytes)) : JSON.parse(body);
-		if (data.action === 'session') return { status: 401 };
+		if (data.action === 'session' && data.ticket !== 'test-ticket') return { status: 401 };
 		if (data.action === 'preview') return { status: 200, bytes: Array.from(await client(data)) };
-		if (data.action === 'login') assert.equal(data.server, server);
+		if (data.action === 'login') {
+			assert.equal(data.server, server);
+			return { status: 200, body: JSON.stringify({ ...await client(data), ticket: 'test-ticket' }) };
+		}
 		return { status: 200, body: JSON.stringify(await client(data)) };
 	});
 	await host.exposeFunction('compose', (value) => prompts.push(value));
@@ -98,6 +101,7 @@ test('panel → client → mock Mattermost: thread, compose, drafts, DM', async 
 	});
 	await page.addScriptTag({ content: `${bundle.outputFiles[0].text}
 		panel.mount({
+			storage: { get: async () => undefined, set: async (key, ticket) => { if (key === 'mattermost-session-v1') window.saved = ticket; } },
 			serviceRequest: async data => {
 				const result = await window.request({...data, bytes: data.bytes && Array.from(data.bytes)});
 				if (result.bytes) result.bytes = new Uint8Array(result.bytes);
@@ -112,6 +116,7 @@ test('panel → client → mock Mattermost: thread, compose, drafts, DM', async 
 	await page.fill('#token', 'test-fixture');
 	await page.getByText('Подключиться').click();
 	await page.getByText('# Проект').click();
+	assert.equal(await page.evaluate(() => window.saved === 'test-ticket'), true);
 	await page.getByText('<b>Вопрос</b>').waitFor();
 	assert.equal(await page.locator('#feed article').count(), 1);
 	await page.click('#feed .thumbnail:enabled');
@@ -195,13 +200,11 @@ test('panel → client → mock Mattermost: thread, compose, drafts, DM', async 
 	await page.setContent(html.replace('<script src="main.js"></script>', ''));
 	await page.addScriptTag({ content: `${bundle.outputFiles[0].text}
 		panel.mount({
+			storage: { get: async () => window.saved },
 			serviceRequest: window.request, attach: window.attach, setBadge: async () => {},
 			onSession: () => {}, onItem: callback => callback(${JSON.stringify(links[0])}),
 			close: async () => { document.body.dataset.closed = 'true'; }
 		}, { surface: 'dialog' });` });
-	await page.fill('#server', server);
-	await page.fill('#token', 'test-fixture');
-	await page.click('#connect');
 	await page.click('#attachThread');
 	await page.waitForFunction(() => document.body.dataset.closed === 'true');
 	assert.equal(chips[2].id, `thread-${root}`);
