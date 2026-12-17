@@ -1,0 +1,9 @@
+node_modules/
+.env*
+*.pem
+*.key
+*.log
+.DS_Store
+.npmrc
+coverage/
+test-results/

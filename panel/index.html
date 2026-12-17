@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="ru">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1">
+	<title>Mattermost</title>
+	<link rel="stylesheet" href="style.css">
+</head>
+<body>
+	<div id="notice" role="status"></div>
+	<form id="login" hidden>
+		<strong>Mattermost</strong>
+		<label for="server">Адрес вашего сервера</label>
+		<input type="url" id="server" placeholder="https://chat.example.com" required autocomplete="off">
+		<small>Проверьте адрес: токен будет отправлен на этот сервер.</small>
+		<label for="token">Личный токен Mattermost</label>
+		<input type="password" id="token" required autocomplete="off">
+		<small>Токен остаётся в памяти сервиса до выхода или его остановки.</small>
+		<button class="primary">Подключиться</button>
+	</form>
+
+	<main hidden id="app">
+		<aside>
+			<header><strong id="me"></strong><button id="logout">Выйти</button></header>
+			<select id="team" aria-label="Команда"></select>
+			<form id="find">
+				<input id="query" type="search" placeholder="Канал или человек" aria-label="Поиск">
+				<button>Люди</button>
+			</form>
+			<nav id="rooms"></nav>
+		</aside>
+
+		<section>
+			<header>
+				<button id="back" aria-label="Назад">←</button>
+				<strong id="title">Выберите чат</strong>
+				<button id="agent" hidden>Агенту</button>
+				<button id="refresh" aria-label="Обновить">↻</button>
+			</header>
+			<div id="feed"></div>
+			<form id="composer" hidden>
+				<textarea id="message" rows="2" maxlength="10000" required aria-label="Сообщение"></textarea>
+				<button id="send" class="primary">Отправить</button>
+			</form>
+		</section>
+	</main>
+	<script src="main.js"></script>
+</body>
+</html>

@@ -1,0 +1,35 @@
+* { box-sizing: border-box }
+[hidden] { display: none !important }
+body { margin: 0; background: var(--oc-bg, white); color: var(--oc-fg, #232733); font: 1rem/1.45 var(--oc-font, system-ui); display: flex; flex-direction: column; height: 100vh }
+button, input, textarea, select { font: inherit; color: inherit; background: transparent; border: 1px solid var(--oc-border, #90909050); padding: .46em .68em; border-radius: .6em; min-width: 0 }
+option { background: var(--oc-bg, white) }
+button { cursor: pointer; border-color: transparent; flex-shrink: 0 }
+button:hover, .active, article:hover { background: var(--oc-muted-surface, #90909017) }
+button:disabled { opacity: .55; cursor: default }
+.primary, .primary:hover, b { background: #3757be; color: white }
+#notice:not(:empty) { padding: .6em; background: #dc9f2222; text-align: center }
+#login { width: min(100%, 26em); margin: auto; padding: 1.5em; display: grid; gap: .8em }
+main { display: grid; grid-template-columns: minmax(15em, 29%) 1fr; flex: 1; min-height: 0 }
+aside, section { display: flex; flex-direction: column; min-height: 0; min-width: 0 }
+aside { padding: .6em; border-right: 1px solid var(--oc-border, #90909050); gap: .6em }
+header, #find, #composer, nav button { display: flex; align-items: center; gap: .4em }
+header strong, input, textarea, nav span { flex: 1; min-width: 0 }
+strong, nav span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis }
+nav, #feed { flex: 1; overflow: auto }
+nav button { width: 100%; text-align: left }
+small, article button, time { color: var(--oc-muted, #717581); font-size: .88em }
+nav small { display: block; padding: 1em .7em .4em; font-weight: 600 }
+b { padding: 0 .5em; border-radius: 1em; font-size: .82em }
+section header, #composer { padding: .7em; border-block: 1px solid var(--oc-border, #90909050) }
+article { padding: .8em 1em; overflow-wrap: anywhere }
+article p { margin: .25em 0; white-space: pre-wrap }
+article button { padding: .15em 0 }
+textarea { resize: vertical; max-height: 35vh }
+#back { display: none }
+.thread #back { display: block }
+@media (max-width: 620px) {
+	main { display: flex }
+	aside, section { width: 100% }
+	main:not(.chat) section, .chat aside { display: none }
+	#back { display: block }
+}

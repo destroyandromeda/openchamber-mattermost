@@ -1,0 +1,27 @@
+{
+  "name": "openchamber-mattermost",
+  "version": "0.1.0",
+  "description": "Mattermost channels, direct messages and threads for OpenChamber Desktop",
+  "repository": "github:destroyandromeda/openchamber-mattermost",
+  "private": true,
+  "type": "module",
+  "openchamber": {
+    "apiVersion": 1,
+    "engines": { "openchamber": ">=2.10.1" },
+    "contributes": {
+      "panel": { "id": "mattermost", "name": "Mattermost", "icon": "chat-1", "entry": "panel/index.html" },
+      "page": true,
+      "capabilities": ["prompt"],
+      "service": { "entry": "service/main.js", "runtime": "host" }
+    }
+  },
+  "scripts": {
+    "build": "esbuild src/main.js --bundle --target=es2020 --minify --outfile=panel/main.js",
+    "test": "node --test test/*.test.js"
+  },
+  "devDependencies": {
+    "@openchamber/sdk": "2.10.1",
+    "esbuild": "0.25.12",
+    "playwright-core": "1.61.1"
+  }
+}
