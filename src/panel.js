@@ -1,3 +1,5 @@
+import { attachments } from './attachments.js';
+
 const el = (id) => document.getElementById(id);
 
 function node(tag, text) {
@@ -13,7 +15,7 @@ function action(label, handler) {
 }
 
 export function mount(host) {
-	const feed = el('feed');
+	let feed = el('feed');
 	const message = el('message');
 	const drafts = new Map();
 	let team = '';
@@ -21,11 +23,16 @@ export function mount(host) {
 	let room;
 	let root = '';
 	let posts = [];
+	let before = '';
+	let history = [];
+	let channelCursor = '';
+	let position = 0;
 	let generation = 0;
 	let revision = 0;
 	let lookup = 0;
 	let pending = false;
 	let noticeTimer;
+	const files = attachments(host, () => room ? key() : '', notice);
 
 	function notice(text) {
 		clearTimeout(noticeTimer);
@@ -38,6 +45,7 @@ export function mount(host) {
 		rooms = [];
 		open(null);
 		drafts.clear();
+		files.clear();
 		el('query').value = '';
 		el('app').hidden = true;
 		el('login').hidden = false;
@@ -98,20 +106,24 @@ export function mount(host) {
 		const top = feed.scrollTop;
 		const bottom = previous - top - feed.clientHeight < 50;
 		feed.textContent = '';
-		if (!root && posts.length >= 40) {
+		if (!root && before) {
 			feed.append(action('Загрузить предыдущие', () => loadPosts(true).catch(error)));
 		}
 		if (!posts.length) feed.append(node('article', 'Здесь пока нет сообщений.'));
 		for (const post of posts) {
 			const article = node('article', '');
+			article.dataset.post = post.id;
+			if (root && post.id === root) article.className = 'original';
 			article.append(node('strong', post.author), node('time', ` · ${new Date(post.time).toLocaleString('ru')}`));
 			article.append(node('p', post.text));
 			if (post.files) article.append(node('p', `Вложения: ${post.files} · откройте в Mattermost`));
 			if (!root) {
-				const label = post.root ? 'К треду' : post.count ? `Ответы · ${post.count}` : 'Ответить';
-				article.append(action(label, () => open(room, post.root || post.id)));
+				const reply = action(post.count ? `↳ Ответы · ${post.count}` : 'Ответить', () => open(room, post.id));
+				if (post.count) reply.className = 'hasReplies';
+				article.append(reply);
 			}
 			feed.append(article);
+			if (root && post.id === root) feed.append(node('small', `Ответы · ${posts.length - 1}`));
 		}
 		feed.scrollTop = older ? top + feed.scrollHeight - previous : bottom ? feed.scrollHeight : top;
 	}
@@ -119,13 +131,16 @@ export function mount(host) {
 	async function loadPosts(older = false) {
 		if (!room) return;
 		const current = ++revision;
-		const list = await call('posts', { channel: room.id, root, before: older ? posts[0]?.id : '' });
+		const result = await call('posts', { channel: room.id, root, before: older ? before : '' });
 		if (current !== revision) return;
-		if (older && !list.length) return notice('Начало истории');
-		const history = !root && !older && list.length === 40
-			? posts.filter((post) => post.time < list[0].time) : [];
-		const next = older ? list.concat(posts) : history.concat(list);
-		if (feed.children.length && JSON.stringify(posts) === JSON.stringify(next)) return;
+		const list = result.items;
+		const previous = before;
+		const keep = !root && !older && result.before && list.length && posts.some((p) => p.id === list[0].id)
+			? posts.slice(0, posts.findIndex((p) => p.id === list[0].id)) : [];
+		if (!keep.length) before = result.before;
+		const merged = older ? list.concat(posts) : keep.concat(list);
+		const next = [...new Map(merged.map((p) => [p.id, p])).values()];
+		if (feed.children.length && previous === before && JSON.stringify(posts) === JSON.stringify(next)) return;
 		posts = next;
 		renderPosts(older);
 	}
@@ -136,20 +151,44 @@ export function mount(host) {
 
 	function open(item, thread = '') {
 		if (room) drafts.set(key(), message.value);
+		const same = item && item.id === room?.id;
+		if (same && !root && thread) {
+			history = posts;
+			channelCursor = before;
+			position = feed.scrollTop;
+		}
+		const returning = same && root && !thread;
+		if (!same) {
+			history = [];
+			el('feed').textContent = '';
+		}
 		const current = ++generation;
 		lookup++;
 		revision++;
 		room = item;
 		root = thread;
-		posts = [];
-		feed.textContent = '';
+		posts = returning ? history : [];
+		before = returning ? channelCursor : '';
+		feed = el(root ? 'replies' : 'feed');
+		el('replies').textContent = '';
+		el('discussion').hidden = !root;
+		el(root ? 'discussion' : 'channel').append(el('editor'));
+		el('editor').hidden = !room;
+		if (!root && !returning) feed.textContent = '';
+		for (const article of el('feed').querySelectorAll('article')) {
+			article.classList.toggle('selected', article.dataset.post === root);
+		}
 		message.value = drafts.get(key()) || '';
-		message.placeholder = root ? 'Ответить в треде' : 'Сообщение';
+		files.render();
+		const name = room && !room.direct && !room.name.startsWith('@') ? `#${room.name}` : room?.name;
+		el('destination').textContent = root ? `Ответ в треде · ${name}` : name ? `Сообщение в ${name}` : '';
+		message.placeholder = root ? 'Напишите ответ…' : 'Напишите сообщение…';
 		el('app').classList.toggle('chat', Boolean(room));
 		el('app').classList.toggle('thread', Boolean(root));
-		el('title').textContent = root ? `Тред · ${room.name}` : room?.name || 'Выберите чат';
+		el('title').textContent = name || 'Выберите чат';
+		el('threadTitle').textContent = root ? `Тред · ${name}` : '';
 		el('composer').hidden = !room;
-		el('agent').hidden = !root;
+		if (returning) feed.scrollTop = position;
 		el('rooms').classList.remove('people');
 		renderRooms();
 		if (!room) return;
@@ -222,6 +261,7 @@ export function mount(host) {
 	};
 	el('refresh').onclick = refresh;
 	el('back').onclick = () => open(root ? room : null);
+	el('closeThread').onclick = () => open(room);
 	el('query').oninput = () => {
 		lookup++;
 		el('rooms').classList.remove('people');
@@ -253,18 +293,27 @@ export function mount(host) {
 	};
 	el('send').onclick = async () => {
 		const text = message.value;
-		if (!text.trim() || !room || el('send').disabled) return;
+		const items = files.selected();
+		if ((!text.trim() && !items.length) || !room || el('send').disabled) return;
 		const destination = key();
+		const target = { channel: room.id, root, text };
 		el('send').disabled = true;
+		el('send').textContent = 'Отправляем…';
 		try {
-			await call('send', { channel: room.id, root, text });
+			await files.send(destination, target.channel, items, (ids) => call('send', { ...target, files: ids }));
 			if (drafts.get(destination) === text) drafts.delete(destination);
 			if (key() === destination && message.value === text) message.value = '';
-			await refresh();
-		} catch {
-			notice('Отправка не подтверждена. Проверьте чат перед повтором.');
+			if (key() === destination) {
+				await loadPosts().catch(error);
+				if (key() === destination) feed.scrollTop = feed.scrollHeight;
+			}
+		} catch (status) {
+			if (status === 413) notice('Сервер отклонил размер файла.');
+			else if (status?.code === 'UNSUPPORTED') notice('Обновите OpenChamber для передачи файлов.');
+			else notice('Отправка не подтверждена. Проверьте чат перед повтором.');
 		} finally {
 			el('send').disabled = false;
+			el('send').textContent = 'Отправить';
 		}
 	};
 	message.onkeydown = (event) => {

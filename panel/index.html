@@ -30,18 +30,32 @@
 			<nav id="rooms"></nav>
 		</aside>
 
-		<section>
+		<section id="channel">
 			<header>
 				<button id="back" aria-label="Назад">←</button>
 				<strong id="title">Выберите чат</strong>
-				<button id="agent" hidden>Агенту</button>
 				<button id="refresh" aria-label="Обновить">↻</button>
 			</header>
 			<div id="feed"></div>
-			<div id="composer" hidden>
-				<textarea id="message" rows="2" maxlength="10000" required aria-label="Сообщение"></textarea>
-				<button type="button" id="send" class="primary">Отправить</button>
+			<div id="editor" hidden>
+				<small id="destination"></small>
+				<div id="attachments" aria-live="polite"></div>
+				<div id="composer">
+					<input id="picker" type="file" multiple hidden>
+					<button type="button" id="attach" aria-label="Прикрепить файлы" title="Прикрепить файлы (⌘V)">＋</button>
+					<textarea id="message" rows="2" maxlength="10000" aria-label="Сообщение"></textarea>
+					<button type="button" id="send" class="primary">Отправить</button>
+				</div>
 			</div>
+		</section>
+
+		<section id="discussion" hidden>
+			<header>
+				<button id="closeThread" aria-label="Закрыть тред">←</button>
+				<strong id="threadTitle"></strong>
+				<button id="agent">Агенту</button>
+			</header>
+			<div id="replies"></div>
 		</section>
 	</main>
 	<script src="main.js"></script>

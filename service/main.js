@@ -1,5 +1,6 @@
 import { createServer } from 'node:http';
 import { createClient } from './client.js';
+import { decodeUpload } from './upload.js';
 
 const port = Number(process.env.OPENCHAMBER_SERVICE_PORT);
 const key = process.env.OPENCHAMBER_SERVICE_TOKEN;
@@ -27,16 +28,18 @@ async function handle(data) {
 createServer(async (req, res) => {
 	if (req.headers.authorization !== `Bearer ${key}`) return res.writeHead(401).end();
 	if (req.method === 'GET' && req.url === '/health') return res.end('ok');
-	if (req.method !== 'POST' || req.url !== '/mattermost') return res.writeHead(404).end();
+	const upload = req.url === '/upload';
+	if (req.method !== 'POST' || (!upload && req.url !== '/mattermost')) return res.writeHead(404).end();
 
 	try {
 		const chunks = [];
 		let size = 0;
 		for await (const chunk of req) {
-			if ((size += chunk.length) > 65536) return res.writeHead(413).end();
+			if ((size += chunk.length) > (upload ? 50 * 1024 ** 2 + 4096 : 65536)) return res.writeHead(413).end();
 			chunks.push(chunk);
 		}
-		const result = await handle(JSON.parse(Buffer.concat(chunks).toString()));
+		const buffer = Buffer.concat(chunks);
+		const result = await handle(upload ? decodeUpload(buffer) : JSON.parse(buffer.toString()));
 		res.setHeader('Content-Type', 'application/json');
 		res.end(JSON.stringify(result));
 	} catch (error) {

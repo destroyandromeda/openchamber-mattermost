@@ -15,7 +15,7 @@ aside { padding: .6em; border-right: 1px solid var(--oc-border, #90909050); gap:
 header, #find, #composer, nav button { display: flex; align-items: center; gap: .4em }
 header strong, input, textarea, nav span { flex: 1; min-width: 0 }
 strong, nav span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis }
-nav, #feed { flex: 1; overflow: auto }
+nav, #feed, #replies { flex: 1; overflow: auto }
 nav button { width: 100%; text-align: left }
 small, article button, time { color: var(--oc-muted, #717581); font-size: .88em }
 nav small { display: block; padding: 1em .7em .4em; font-weight: 600 }
@@ -26,7 +26,25 @@ article p { margin: .25em 0; white-space: pre-wrap }
 article button { padding: .15em 0 }
 textarea { resize: vertical; max-height: 35vh }
 #back { display: none }
-.thread #back { display: block }
+#discussion { border-left: 1px solid var(--oc-border, #90909050) }
+#replies small, #destination { display: block; padding: .65em 1em; font-weight: 600 }
+#destination { padding-bottom: 0 }
+#composer { border: 0; flex-wrap: wrap }
+#composer textarea { flex-basis: 100% }
+#attach { font-size: 1.25em; padding: .15em .5em; border-color: var(--oc-border, #90909050) }
+#send { margin-left: auto }
+#attachments:not(:empty) { display: flex; flex-wrap: wrap; gap: .4em; padding: .6em .7em 0; max-height: 22vh; overflow: auto }
+#attachments button { background: #668aff1a; max-width: 100%; overflow-wrap: anywhere; text-align: left }
+#editor, .original { border-top: 1px solid var(--oc-border, #90909050) }
+.original, .selected, .hasReplies { background: #668aff1a }
+.selected, .original { box-shadow: inset .2em 0 #668aff }
+.hasReplies { color: inherit; padding: .25em .65em; font-weight: 600 }
+.thread #destination { color: inherit; background: #668aff1a; padding-bottom: .65em }
+.thread #channel { display: none }
+@media (min-width: 980px) {
+	.thread { grid-template-columns: minmax(15em, 22%) 1fr minmax(22em, 36%) }
+	.thread #channel { display: flex }
+}
 @media (max-width: 620px) {
 	main { display: flex }
 	aside, section { width: 100% }

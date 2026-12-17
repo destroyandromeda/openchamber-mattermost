@@ -9,10 +9,14 @@ export async function createClient(server, token, request = fetch) {
 	if (typeof token !== 'string' || !/^[\w.-]{10,4096}$/.test(token)) throw 401;
 
 	async function api(path, data) {
+		const multipart = data instanceof FormData;
 		const response = await request(`${origin}/api/v4${path}`, {
 			method: data ? 'POST' : 'GET',
-			headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-			body: JSON.stringify(data),
+			headers: {
+				Authorization: `Bearer ${token}`,
+				...(!multipart && { 'Content-Type': 'application/json' }),
+			},
+			body: multipart ? data : JSON.stringify(data),
 			redirect: 'error',
 			signal: AbortSignal.timeout(12000),
 		});
@@ -58,15 +62,27 @@ export async function createClient(server, token, request = fetch) {
 		const channel = id(data.channel);
 		const before = data.before ? `&before=${id(data.before)}` : '';
 		const path = data.root ? `/posts/${id(data.root)}/thread`
-			: `/channels/${channel}/posts?per_page=40${before}`;
+			: `/channels/${channel}/posts?per_page=40&collapsedThreads=true&collapsedThreadsExtended=true${before}`;
 		const result = await api(path);
-		const list = Object.values(result.posts).filter((p) => !p.delete_at && p.channel_id === channel);
+		const ordered = result.order || Object.keys(result.posts);
+		const replies = new Map();
+		for (const post of Object.values(result.posts)) {
+			if (post.root_id && !post.delete_at && post.channel_id === channel) {
+				replies.set(post.root_id, (replies.get(post.root_id) || 0) + 1);
+			}
+		}
+		const list = (data.root ? Object.values(result.posts) : ordered.map((key) => result.posts[key]))
+			.filter((p) => p && !p.delete_at && p.channel_id === channel)
+			.filter((p) => data.root ? p.id === data.root || p.root_id === data.root : !p.root_id);
 		await resolve(list.map((p) => p.user_id));
-		return list.sort((a, b) => a.create_at - b.create_at).map((p) => ({
-			id: p.id, root: p.root_id, count: p.reply_count, time: p.create_at,
+		const items = list.sort((a, b) => a.create_at - b.create_at).map((p) => ({
+			id: p.id, root: p.root_id, count: Math.max(p.reply_count || 0, replies.get(p.id) || 0), time: p.create_at,
 			author: names.get(p.user_id) || 'Mattermost', text: p.message,
 			files: p.file_ids?.length || 0,
 		}));
+		const beforeId = !data.root && (ordered.length >= 40 || result.prev_post_id)
+			? ordered[ordered.length - 1] : '';
+		return { items, before: beforeId || '' };
 	}
 
 	return async (data) => {
@@ -90,11 +106,23 @@ export async function createClient(server, token, request = fetch) {
 			case 'view':
 				await api('/channels/members/me/view', { channel_id: id(data.channel) });
 				return null;
+			case 'upload': {
+				if (!(data.bytes instanceof Uint8Array) || !data.bytes.length || data.bytes.length > 50 * 1024 ** 2) throw 413;
+				if (typeof data.name !== 'string' || !data.name || /[\\/\r\n\0]/.test(data.name)) throw 400;
+				const form = new FormData();
+				form.append('channel_id', id(data.channel));
+				form.append('files', new Blob([data.bytes], { type: data.type }), data.name);
+				const result = await api('/files', form);
+				return { id: id(result.file_infos[0].id) };
+			}
 			case 'send': {
-				if (typeof data.text !== 'string' || !data.text.trim() || data.text.length > 10000) throw 400;
+				const files = data.files || [];
+				if (!Array.isArray(files) || files.length > 10) throw 400;
+				if (typeof data.text !== 'string' || (!data.text.trim() && !files.length) || data.text.length > 10000) throw 400;
 				const post = await api('/posts', {
 					channel_id: id(data.channel), message: data.text,
 					root_id: data.root ? id(data.root) : '',
+					...(files.length && { file_ids: files.map(id) }),
 				});
 				return { id: post.id };
 			}
